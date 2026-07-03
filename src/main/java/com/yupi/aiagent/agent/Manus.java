@@ -18,6 +18,7 @@ public class Manus extends ToolCallAgent {
         String SYSTEM_PROMPT = """
                 You are fangManus, an all-capable AI assistant, aimed at solving any task presented by the user.
                 You have various tools at your disposal that you can call upon to efficiently complete complex requests.
+                Except for special cases, all other questions must be answered in Chinese.
                 """;
         this.setSystemPrompt(SYSTEM_PROMPT);
         String NEXT_STEP_PROMPT = """

@@ -55,6 +55,14 @@ const chatId = ref('')
 const connectionStatus = ref('disconnected')
 let eventSource = null
 
+const closeEventSource = () => {
+  if (!eventSource) return
+  eventSource.onmessage = null
+  eventSource.onerror = null
+  eventSource.close()
+  eventSource = null
+}
+
 // 生成随机会话ID
 const generateChatId = () => {
   return 'love_' + Math.random().toString(36).substring(2, 10)
@@ -74,19 +82,19 @@ const sendMessage = (message) => {
   addMessage(message, true)
   
   // 连接SSE
-  if (eventSource) {
-    eventSource.close()
-  }
+  closeEventSource()
   
   // 创建一个空的AI回复消息
   const aiMessageIndex = messages.value.length
   addMessage('', false)
   
   connectionStatus.value = 'connecting'
+  let streamCompleted = false
   eventSource = chatWithLoveApp(message, chatId.value)
+  const currentEventSource = eventSource
   
   // 监听SSE消息
-  eventSource.onmessage = (event) => {
+  currentEventSource.onmessage = (event) => {
     const data = event.data
     if (data && data !== '[DONE]') {
       // 更新最新的AI消息内容，而不是创建新消息
@@ -96,16 +104,32 @@ const sendMessage = (message) => {
     }
     
     if (data === '[DONE]') {
+      streamCompleted = true
       connectionStatus.value = 'disconnected'
-      eventSource.close()
+      currentEventSource.close()
+      if (eventSource === currentEventSource) {
+        eventSource = null
+      }
     }
   }
   
   // 监听SSE错误
-  eventSource.onerror = (error) => {
+  currentEventSource.onerror = (error) => {
+    currentEventSource.close()
+    if (eventSource === currentEventSource) {
+      eventSource = null
+    }
+
+    if (streamCompleted) {
+      connectionStatus.value = 'disconnected'
+      return
+    }
+
     console.error('SSE Error:', error)
     connectionStatus.value = 'error'
-    eventSource.close()
+    if (aiMessageIndex < messages.value.length) {
+      messages.value[aiMessageIndex].content = '连接出现异常，请稍后重试。'
+    }
   }
 }
 
@@ -129,9 +153,7 @@ onMounted(() => {
 
 // 组件销毁前关闭SSE连接
 onBeforeUnmount(() => {
-  if (eventSource) {
-    eventSource.close()
-  }
+  closeEventSource()
 })
 </script>
 

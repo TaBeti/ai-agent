@@ -62,7 +62,8 @@ public class AiController {
         return loveApp.doChatByStream(message, chatId)
                 .doOnNext(answerBuffer::append)
                 .doOnComplete(() -> conversationHistoryService.appendMessage("love", chatId, "assistant", answerBuffer.toString()))
-                .doOnError(error -> conversationHistoryService.appendMessage("love", chatId, "assistant", "对话发生错误：" + error.getMessage()));
+                .doOnError(error -> conversationHistoryService.appendMessage("love", chatId, "assistant", "对话发生错误：" + error.getMessage()))
+                .concatWithValues("[DONE]");
     }
 
     /**
@@ -77,6 +78,9 @@ public class AiController {
         return loveApp.doChatByStream(message, chatId)
                 .map(chunk -> ServerSentEvent.<String>builder()
                         .data(chunk)
+                        .build())
+                .concatWithValues(ServerSentEvent.<String>builder()
+                        .data("[DONE]")
                         .build());
     }
 
@@ -95,7 +99,7 @@ public class AiController {
         doChatWithLoveAppSSE(message, chatId)
                 .subscribe(chunk -> {
                     try {
-                        sseEmitter.send(chunk);
+                        sseEmitter.send(SseEmitter.event().data(chunk));
                     } catch (IOException e) {
                         sseEmitter.completeWithError(e);
                     }

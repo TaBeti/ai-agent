@@ -128,7 +128,7 @@ public abstract class BaseAgent {
                     if (onChunk != null) {
                         onChunk.accept(chunk);
                     }
-                    sseEmitter.send(chunk);
+                    sseEmitter.send(SseEmitter.event().data(chunk));
                 } catch (IOException e) {
                     throw new RuntimeException(e);
                 }
@@ -180,7 +180,7 @@ public abstract class BaseAgent {
                     output.accept(maxStepMessage);
                 }
                 // 发送结束标志，通知前端流式输出已完成
-                sseEmitter.send("[DONE]");
+                sseEmitter.send(SseEmitter.event().data("[DONE]"));
                 // 正常完成
                 sseEmitter.complete();
             } catch (Exception e) {

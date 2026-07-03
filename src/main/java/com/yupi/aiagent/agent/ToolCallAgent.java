@@ -18,6 +18,7 @@ import org.springframework.ai.model.tool.ToolCallingManager;
 import org.springframework.ai.model.tool.ToolExecutionResult;
 import org.springframework.ai.tool.ToolCallback;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -43,6 +44,7 @@ public class ToolCallAgent extends ReActAgent {
     // 记录当前轮可展示的思考和行动摘要
     private String lastThoughtSummary;
     private String lastActionSummary;
+    private boolean lastActionTerminated;
 
     // 禁用Spring AI内置的工具调用机制，自己维护选项和消息上下文
     private final ChatOptions chatOptions;
@@ -135,6 +137,7 @@ public class ToolCallAgent extends ReActAgent {
         // 判断是否调用了终止工具
         boolean terminatedToolCalled = toolResponseMessage.getResponses().stream()
                 .anyMatch(response -> response.name().equals("doTerminate"));
+        this.lastActionTerminated = terminatedToolCalled;
         if (terminatedToolCalled) {
             // 任务结束，更改状态
             setState(AgentState.FINISHED);
@@ -158,15 +161,46 @@ public class ToolCallAgent extends ReActAgent {
                 return finalAnswer;
             }
             String actResult = act();
-            // 若 act 触发了终止（如调用 terminate 工具），且 think 阶段已产生最终回答，则返回该回答
-            if (getState() == AgentState.FINISHED && StrUtil.isNotBlank(finalAnswer)) {
-                return finalAnswer;
+            // terminate 只表示工具调用流程结束，不能把“准备输出”的中间文本当成最终答案
+            if (getState() == AgentState.FINISHED && lastActionTerminated) {
+                return generateFinalAnswerAfterTerminate(actResult);
             }
             return actResult;
         } catch (Exception e) {
             e.printStackTrace();
             return "步骤执行失败：" + e.getMessage();
         }
+    }
+
+    private String generateFinalAnswerAfterTerminate(String fallbackAnswer) {
+        List<Message> finalMessages = new ArrayList<>(getMessageList());
+        String finalAnswerPrompt = """
+                请基于以上完整对话、工具调用结果和用户原始需求，直接输出给用户的最终答案。
+                要求：
+                1. 不要再描述“准备输出”“将要生成”“调用工具”等过程；
+                2. 不要再调用任何工具；
+                3. 只输出最终可交付内容，内容要完整、清晰、可直接使用。
+        """;
+        finalMessages.add(new UserMessage(finalAnswerPrompt));
+        try {
+            ChatResponse chatResponse = getChatClient().prompt(new Prompt(finalMessages, this.chatOptions))
+                    .system(getSystemPrompt())
+                    .call()
+                    .chatResponse();
+            AssistantMessage assistantMessage = chatResponse.getResult().getOutput();
+            String answer = assistantMessage.getText();
+            if (StrUtil.isNotBlank(answer)) {
+                getMessageList().add(new UserMessage(finalAnswerPrompt));
+                getMessageList().add(assistantMessage);
+                return answer;
+            }
+        } catch (Exception e) {
+            log.error(getName() + "生成最终答案失败：" + e.getMessage(), e);
+        }
+        if (StrUtil.isNotBlank(finalAnswer)) {
+            return finalAnswer;
+        }
+        return fallbackAnswer;
     }
 
     private String summarizeThought(String thought, int toolCallCount) {

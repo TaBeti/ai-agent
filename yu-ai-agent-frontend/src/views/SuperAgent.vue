@@ -59,6 +59,14 @@ const connectionStatus = ref('disconnected')
 const deepThinking = ref(true)
 let eventSource = null
 
+const closeEventSource = () => {
+  if (!eventSource) return
+  eventSource.onmessage = null
+  eventSource.onerror = null
+  eventSource.close()
+  eventSource = null
+}
+
 const generateChatId = () => {
   return 'super_' + Math.random().toString(36).substring(2, 10)
 }
@@ -78,15 +86,14 @@ const sendMessage = (message) => {
   addMessage(message, true, 'user-question')
   
   // 连接SSE
-  if (eventSource) {
-    eventSource.close()
-  }
+  closeEventSource()
   
   // 设置连接状态
   connectionStatus.value = 'connecting'
   
   const thinkingStartTime = Date.now()
   let streamQueue = Promise.resolve()
+  let streamCompleted = false
   let thinkingMessage = null
   let answerMessage = null
   if (deepThinking.value) {
@@ -94,7 +101,6 @@ const sendMessage = (message) => {
       content: '',
       isUser: false,
       type: 'ai-thinking',
-      steps: [],
       elapsedSeconds: 0,
       done: false,
       time: new Date().getTime()
@@ -103,19 +109,25 @@ const sendMessage = (message) => {
   }
   
   eventSource = chatWithManus(message, chatId.value, deepThinking.value)
+  const currentEventSource = eventSource
   
   // 监听SSE消息
-  eventSource.onmessage = (event) => {
+  currentEventSource.onmessage = (event) => {
     const data = event.data
     
     if (data && data !== '[DONE]') {
       if (deepThinking.value && isThinkingChunk(data)) {
-        const stepIndex = thinkingMessage.steps.length
-        thinkingMessage.steps.push('')
-        streamQueue = streamQueue.then(() => streamText((chunk) => {
-          thinkingMessage.steps[stepIndex] += chunk
-          thinkingMessage.elapsedSeconds = Math.max(1, Math.round((Date.now() - thinkingStartTime) / 1000))
-        }, data))
+        streamQueue = streamQueue.then(() => {
+          const thinkingText = normalizeThinkingChunk(data)
+          if (!thinkingText) return
+          if (thinkingMessage.content) {
+            thinkingMessage.content += ' '
+          }
+          return streamText((chunk) => {
+            thinkingMessage.content += chunk
+            thinkingMessage.elapsedSeconds = Math.max(1, Math.round((Date.now() - thinkingStartTime) / 1000))
+          }, thinkingText)
+        })
       } else {
         if (!answerMessage) {
           answerMessage = {
@@ -130,13 +142,12 @@ const sendMessage = (message) => {
           thinkingMessage.done = true
           thinkingMessage.elapsedSeconds = Math.max(1, Math.round((Date.now() - thinkingStartTime) / 1000))
         }
-        streamQueue = streamQueue.then(() => streamText((chunk) => {
-          answerMessage.content += chunk
-        }, stripStepPrefix(data)))
+        answerMessage.content += stripStepPrefix(data)
       }
     }
     
     if (data === '[DONE]') {
+      streamCompleted = true
       streamQueue = streamQueue.then(() => {
         if (thinkingMessage) {
           thinkingMessage.done = true
@@ -144,16 +155,28 @@ const sendMessage = (message) => {
         }
         // 完成后关闭连接
         connectionStatus.value = 'disconnected'
-        eventSource.close()
+        currentEventSource.close()
+        if (eventSource === currentEventSource) {
+          eventSource = null
+        }
       })
     }
   }
   
   // 监听SSE错误
-  eventSource.onerror = (error) => {
+  currentEventSource.onerror = (error) => {
+    currentEventSource.close()
+    if (eventSource === currentEventSource) {
+      eventSource = null
+    }
+
+    if (streamCompleted) {
+      connectionStatus.value = 'disconnected'
+      return
+    }
+
     console.error('SSE Error:', error)
     connectionStatus.value = 'error'
-    eventSource.close()
     addMessage('连接出现异常，请稍后重试。', false, 'ai-error')
   }
 }
@@ -187,6 +210,12 @@ const stripStepPrefix = (content) => {
   return content.replace(/^Step\s+\d+:\s*/s, '')
 }
 
+const normalizeThinkingChunk = (content) => {
+  return stripStepPrefix(content)
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
 // 返回主页
 const goBack = () => {
   router.push('/')
@@ -205,9 +234,7 @@ onMounted(() => {
 
 // 组件销毁前关闭SSE连接
 onBeforeUnmount(() => {
-  if (eventSource) {
-    eventSource.close()
-  }
+  closeEventSource()
 })
 </script>
 

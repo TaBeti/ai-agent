@@ -16,12 +16,10 @@
               <span v-if="msg.elapsedSeconds">（用时 {{ msg.elapsedSeconds }} 秒）</span>
               <span class="thinking-arrow">{{ isThinkingExpanded(index) ? '⌃' : '⌄' }}</span>
             </button>
-            <div v-if="isThinkingExpanded(index)" class="thinking-steps">
-              <div v-for="(step, stepIndex) in msg.steps" :key="stepIndex" class="thinking-step">
-                <div class="step-title">{{ formatThinkingStep(step).title }}</div>
-                <div class="step-content">{{ formatThinkingStep(step).content }}</div>
-              </div>
-              <div v-if="msg.steps.length === 0" class="step-content">正在规划下一步...</div>
+            <div v-if="isThinkingExpanded(index)" class="thinking-content">
+              <MarkdownContent v-if="msg.content" :content="msg.content" />
+              <span v-else>正在规划下一步...</span>
+              <span v-if="!msg.done" class="typing-indicator">▋</span>
             </div>
           </div>
         </div>
@@ -34,7 +32,7 @@
           </div>
           <div class="message-bubble">
             <div class="message-content">
-              {{ msg.content }}
+              <MarkdownContent :content="msg.content" />
               <span v-if="connectionStatus === 'connecting' && index === messages.length - 1" class="typing-indicator">▋</span>
             </div>
             <div class="message-time">{{ formatTime(msg.time) }}</div>
@@ -44,7 +42,9 @@
         <!-- 用户消息 -->
         <div v-else class="message user-message" :class="[msg.type]">
           <div class="message-bubble">
-            <div class="message-content">{{ msg.content }}</div>
+            <div class="message-content">
+              <MarkdownContent :content="msg.content" />
+            </div>
             <div class="message-time">{{ formatTime(msg.time) }}</div>
           </div>
           <div class="avatar user-avatar">
@@ -85,8 +85,9 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted, nextTick, watch, computed } from 'vue'
+import { ref, onMounted, nextTick, watch } from 'vue'
 import AiAvatarFallback from './AiAvatarFallback.vue'
+import MarkdownContent from './MarkdownContent.vue'
 
 const props = defineProps({
   messages: {
@@ -117,13 +118,6 @@ const inputMessage = ref('')
 const messagesContainer = ref(null)
 const expandedThinkingIndexes = ref(new Set())
 
-// 根据AI类型选择不同头像
-const aiAvatar = computed(() => {
-  return props.aiType === 'love' 
-    ? '/ai-love-avatar.png'  // 恋爱大师头像
-    : '/ai-super-avatar.png' // 超级智能体头像
-})
-
 // 发送消息
 const sendMessage = () => {
   if (!inputMessage.value.trim()) return
@@ -146,66 +140,6 @@ const isThinkingExpanded = (index) => {
   return !expandedThinkingIndexes.value.has(index)
 }
 
-const formatThinkingStep = (step) => {
-  const text = (step || '').replace(/^Step\s+\d+:\s*/s, '').trim()
-  if (/^思考[:：]/.test(text)) {
-    return {
-      title: '思考',
-      content: text.replace(/^思考[:：]\s*/, '')
-    }
-  }
-
-  if (/^行动[:：]/.test(text)) {
-    return {
-      title: '行动',
-      content: text.replace(/^行动[:：]\s*/, '')
-    }
-  }
-
-  if (/^观察[:：]/.test(text)) {
-    return {
-      title: '观察',
-      content: text.replace(/^观察[:：]\s*/, '')
-    }
-  }
-
-  const toolMatch = text.match(/^工具(.+?) 返回的结果[:：]\s*(.*)$/s)
-  if (!toolMatch) {
-    return {
-      title: '整理思路',
-      content: text || '继续分析问题'
-    }
-  }
-
-  const toolName = toolMatch[1]
-  const toolOutput = toolMatch[2] || ''
-  if (toolName.includes('searchWeb')) {
-    const normalized = toolOutput.replace(/\\"/g, '"').replace(/&#039;/g, "'")
-    const titles = [...normalized.matchAll(/"title"\s*:\s*"([^"]+)"/g)]
-      .map(match => match[1])
-      .filter(Boolean)
-    const uniqueTitles = [...new Set(titles)].slice(0, 3)
-    return {
-      title: '搜索网页',
-      content: uniqueTitles.length > 0
-        ? `检索到 ${titles.length || uniqueTitles.length} 条相关结果：${uniqueTitles.join('；')}`
-        : '检索网页并整理相关信息'
-    }
-  }
-
-  if (toolName.includes('terminate')) {
-    return {
-      title: '完成任务',
-      content: '已结束工具调用，准备输出最终答案'
-    }
-  }
-
-  return {
-    title: `调用工具 ${toolName}`,
-    content: '工具执行完成，已把结果纳入后续回答'
-  }
-}
-
 // 格式化时间
 const formatTime = (timestamp) => {
   const date = new Date(timestamp)
@@ -225,7 +159,7 @@ watch(() => props.messages.length, () => {
   scrollToBottom()
 })
 
-watch(() => props.messages.map(m => `${m.content || ''}${(m.steps || []).join('')}`).join(''), () => {
+watch(() => props.messages.map(m => m.content || '').join(''), () => {
   scrollToBottom()
 })
 
@@ -360,27 +294,23 @@ onMounted(() => {
   color: #7b8493;
 }
 
-.thinking-steps {
+.thinking-content {
   margin-top: 8px;
   padding-left: 14px;
   border-left: 1px solid #d9dee7;
-}
-
-.thinking-step {
-  margin-bottom: 12px;
-}
-
-.step-title {
-  color: #4b5563;
-  font-weight: 600;
-  margin-bottom: 4px;
-}
-
-.step-content {
   color: #6b7280;
   line-height: 1.6;
   text-align: left;
-  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.thinking-content :deep(.markdown-content) {
+  display: inline;
+}
+
+.thinking-content :deep(.markdown-content p) {
+  display: inline;
+  margin: 0;
 }
 
 .user-message .message-bubble {
@@ -400,8 +330,11 @@ onMounted(() => {
 .message-content {
   font-size: 16px;
   line-height: 1.5;
-  white-space: pre-wrap;
   text-align: left;
+}
+
+.message-content :deep(.markdown-content a) {
+  color: inherit;
 }
 
 .message-time {

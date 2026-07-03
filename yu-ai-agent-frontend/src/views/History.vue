@@ -60,7 +60,9 @@
             >
               <div class="message-role">{{ message.role === 'user' ? '我' : 'AI' }}</div>
               <div class="message-bubble">
-                <div class="message-content">{{ message.content }}</div>
+                <div class="message-content">
+                  <MarkdownContent :content="message.content" />
+                </div>
                 <div class="message-time">{{ formatTime(message.time) }}</div>
               </div>
             </div>
@@ -76,6 +78,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useHead } from '@vueuse/head'
 import { getConversationHistories, getConversationHistory } from '../api'
+import MarkdownContent from '../components/MarkdownContent.vue'
 
 useHead({
   title: '历史对话 - AI超级智能体应用平台'
@@ -316,13 +319,17 @@ onMounted(loadHistories)
 
 .history-message {
   display: flex;
+  align-items: flex-start;
   gap: 10px;
+  margin-left: 0;
+  margin-right: auto;
   margin-bottom: 18px;
   max-width: 86%;
 }
 
 .history-message.user {
   margin-left: auto;
+  margin-right: 0;
   flex-direction: row-reverse;
 }
 
@@ -348,6 +355,7 @@ onMounted(loadHistories)
   border-radius: 8px;
   background: #f1f5f9;
   color: #1f2937;
+  text-align: left;
   word-break: break-word;
 }
 
@@ -357,15 +365,18 @@ onMounted(loadHistories)
 }
 
 .message-content {
-  white-space: pre-wrap;
   line-height: 1.6;
+}
+
+.message-content :deep(.markdown-content a) {
+  color: inherit;
 }
 
 .message-time {
   margin-top: 8px;
   opacity: 0.65;
   font-size: 12px;
-  text-align: right;
+  text-align: left;
 }
 
 .empty-state {
