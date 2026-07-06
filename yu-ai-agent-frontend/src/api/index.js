@@ -48,8 +48,30 @@ export const chatWithLoveApp = (message, chatId) => {
 }
 
 // AI超级智能体聊天
-export const chatWithManus = (message, chatId, deepThinking = false) => {
-  return connectSSE('/ai/manus/chat', { message, chatId, deepThinking })
+export const chatWithManus = (message, chatId, deepThinking = false, skillId = '') => {
+  return connectSSE('/ai/manus/chat', {
+    message,
+    chatId,
+    deepThinking,
+    ...(skillId ? { skillId } : {})
+  })
+}
+
+// 恢复 AI 超级智能体任务
+export const resumeManusRun = (runId, deepThinking = false) => {
+  return connectSSE(`/ai/agent/runs/${encodeURIComponent(runId)}/resume`, { deepThinking })
+}
+
+// 查询最近未完成的 Agent 任务
+export const getLatestAgentRun = (appType = 'super', chatId = '') => {
+  return request.get('/ai/agent/runs/latest', {
+    params: { appType, chatId }
+  })
+}
+
+// 查询可用 Skill 列表
+export const getSkills = () => {
+  return request.get('/ai/skills')
 }
 
 // 查询历史对话列表
@@ -69,6 +91,9 @@ export const getConversationHistory = (chatId, appType = '') => {
 export default {
   chatWithLoveApp,
   chatWithManus,
+  resumeManusRun,
+  getLatestAgentRun,
+  getSkills,
   getConversationHistories,
   getConversationHistory
 } 

@@ -1,6 +1,7 @@
 package com.yupi.aiagent.agent;
 
 import cn.hutool.core.util.StrUtil;
+import com.yupi.aiagent.agent.model.AgentRunCheckpoint;
 import com.yupi.aiagent.agent.model.AgentState;
 import lombok.Data;
 import lombok.extern.slf4j.Slf4j;
@@ -46,6 +47,11 @@ public abstract class BaseAgent {
     // 流式输出中间过程事件
     private transient Consumer<String> stepEventPublisher;
 
+    // 可恢复任务信息
+    private String runId;
+    private String originalUserPrompt;
+    private transient Consumer<AgentRunCheckpoint> checkpointPublisher;
+
     /**
      * 运行代理
      * @param userPrompt 用户提示词
@@ -61,13 +67,12 @@ public abstract class BaseAgent {
         }
         //2.执行，更改状态
         this.state = AgentState.RUNNING;
-        //记录消息上下文
-        messageList.add(new UserMessage(userPrompt));
+        initializeRunContext(userPrompt);
         //保存结果列表
         List<String> results = new ArrayList<>();
         try {
             //执行循环
-            for (int i = 0; i < maxSteps && state != AgentState.FINISHED; i++) {
+            for (int i = currentStep; i < maxSteps && state != AgentState.FINISHED; i++) {
                 int stepNumber = i + 1;
                 currentStep = stepNumber;
                 log.info("Executing step {}/{}", stepNumber, maxSteps);
@@ -75,16 +80,20 @@ public abstract class BaseAgent {
                 String stepResult = step();
                 String result = "Step " + stepNumber + ": " + stepResult;
                 results.add(result);
+                publishCheckpoint(stepResult, null);
             }
             //检查是否超出步骤限制
             if (currentStep >= maxSteps) {
                 state = AgentState.FINISHED;
                 results.add("Terminated: Reached max steps (" + maxSteps + ")");
+                publishCheckpoint("Terminated: Reached max steps (" + maxSteps + ")", null);
             }
             return String.join("\n", results);
         } catch (Exception e) {
             state = AgentState.ERROR;
             log.error("error executing agent", e);
+            currentStep = Math.max(0, currentStep - 1);
+            publishCheckpoint(null, e.getMessage());
             return "执行错误" + e.getMessage();
         } finally {
             //3.清理资源
@@ -154,13 +163,15 @@ public abstract class BaseAgent {
             //2.执行，更改状态
             this.state = AgentState.RUNNING;
             this.stepEventPublisher = includeIntermediateSteps ? output : null;
-            //记录消息上下文
-            messageList.add(new UserMessage(userPrompt));
+            if (StrUtil.isNotBlank(runId)) {
+                output.accept("[RUN_ID]" + runId);
+            }
+            initializeRunContext(userPrompt);
             //保存结果列表
             List<String> results = new ArrayList<>();
             try {
                 //执行循环
-                for (int i = 0; i < maxSteps && state != AgentState.FINISHED; i++) {
+                for (int i = currentStep; i < maxSteps && state != AgentState.FINISHED; i++) {
                     int stepNumber = i + 1;
                     currentStep = stepNumber;
                     log.info("Executing step {}/{}", stepNumber, maxSteps);
@@ -168,6 +179,7 @@ public abstract class BaseAgent {
                     String stepResult = step();
                     String result = "Step " + stepNumber + ": " + stepResult;
                     results.add(result);
+                    publishCheckpoint(stepResult, null);
                     if (state == AgentState.FINISHED) {
                         output.accept(stepResult);
                     }
@@ -177,6 +189,7 @@ public abstract class BaseAgent {
                     state = AgentState.FINISHED;
                     results.add("Terminated: Reached max steps (" + maxSteps + ")");
                     String maxStepMessage = "执行结束：达到最大步骤（" + maxSteps + "）";
+                    publishCheckpoint(maxStepMessage, null);
                     output.accept(maxStepMessage);
                 }
                 // 发送结束标志，通知前端流式输出已完成
@@ -186,6 +199,8 @@ public abstract class BaseAgent {
             } catch (Exception e) {
                 state = AgentState.ERROR;
                 log.error("error executing agent", e);
+                currentStep = Math.max(0, currentStep - 1);
+                publishCheckpoint(null, e.getMessage());
                 try {
                     String errorMessage = "执行错误：" + e.getMessage();
                     output.accept(errorMessage);
@@ -233,6 +248,36 @@ public abstract class BaseAgent {
     protected void publishStepEvent(String event) {
         if (this.stepEventPublisher != null && StrUtil.isNotBlank(event)) {
             this.stepEventPublisher.accept(event);
+        }
+    }
+
+    private void initializeRunContext(String userPrompt) {
+        if (StrUtil.isBlank(this.originalUserPrompt)) {
+            this.originalUserPrompt = userPrompt;
+        }
+        if (currentStep == 0 && messageList.isEmpty()) {
+            messageList.add(new UserMessage(userPrompt));
+        }
+        publishCheckpoint(null, null);
+    }
+
+    private void publishCheckpoint(String stepResult, String errorMessage) {
+        if (this.checkpointPublisher == null || StrUtil.isBlank(this.runId)) {
+            return;
+        }
+        try {
+            this.checkpointPublisher.accept(new AgentRunCheckpoint(
+                    this.runId,
+                    StrUtil.blankToDefault(this.originalUserPrompt, ""),
+                    this.state,
+                    this.currentStep,
+                    this.maxSteps,
+                    new ArrayList<>(this.messageList),
+                    stepResult,
+                    errorMessage
+            ));
+        } catch (Exception e) {
+            log.warn("保存 Agent checkpoint 失败：{}", e.getMessage());
         }
     }
 }

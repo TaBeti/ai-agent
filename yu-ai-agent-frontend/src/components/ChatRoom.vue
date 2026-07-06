@@ -56,6 +56,20 @@
 
     <!-- 输入区域 -->
     <div class="chat-input-container" :class="{ 'with-tools': showDeepThinkingToggle }">
+      <div v-if="showSkillMenu" class="skill-menu">
+        <button
+          v-for="skill in filteredSkills"
+          :key="skill.id"
+          class="skill-option"
+          type="button"
+          @click="chooseSkill(skill)"
+        >
+          <span class="skill-option-name">{{ skill.name }}</span>
+          <span class="skill-option-id">${{ skill.id }}</span>
+          <span class="skill-option-desc">{{ skill.description }}</span>
+        </button>
+        <div v-if="filteredSkills.length === 0" class="skill-empty">没有匹配的 Skill</div>
+      </div>
       <div v-if="showDeepThinkingToggle" class="chat-tools">
         <button
           class="thinking-toggle"
@@ -65,11 +79,21 @@
         >
           深度思考
         </button>
+        <button
+          v-if="selectedSkill"
+          class="skill-chip"
+          type="button"
+          :disabled="connectionStatus === 'connecting'"
+          @click="clearSkill"
+        >
+          ${{ selectedSkill.id }} · {{ selectedSkill.name }} ×
+        </button>
       </div>
       <div class="chat-input">
         <textarea 
           v-model="inputMessage" 
           @keydown.enter.prevent="sendMessage"
+          @keydown.esc.prevent="hideSkillMenu"
           placeholder="请输入消息..." 
           class="input-box"
           :disabled="connectionStatus === 'connecting'"
@@ -85,7 +109,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, nextTick, watch } from 'vue'
+import { computed, ref, onMounted, nextTick, watch } from 'vue'
 import AiAvatarFallback from './AiAvatarFallback.vue'
 import MarkdownContent from './MarkdownContent.vue'
 
@@ -109,14 +133,46 @@ const props = defineProps({
   deepThinking: {
     type: Boolean,
     default: false
+  },
+  skills: {
+    type: Array,
+    default: () => []
+  },
+  selectedSkill: {
+    type: Object,
+    default: null
   }
 })
 
-const emit = defineEmits(['send-message', 'update-deep-thinking'])
+const emit = defineEmits(['send-message', 'update-deep-thinking', 'select-skill'])
 
 const inputMessage = ref('')
 const messagesContainer = ref(null)
 const expandedThinkingIndexes = ref(new Set())
+
+const skillQuery = computed(() => {
+  const text = inputMessage.value.trimStart()
+  if (!text.startsWith('$')) {
+    return ''
+  }
+  return text.slice(1).split(/\s+/)[0].toLowerCase()
+})
+
+const showSkillMenu = computed(() => {
+  return props.connectionStatus !== 'connecting'
+    && inputMessage.value.trimStart().startsWith('$')
+    && props.skills.length > 0
+})
+
+const filteredSkills = computed(() => {
+  if (!skillQuery.value) {
+    return props.skills
+  }
+  return props.skills.filter(skill => {
+    const text = `${skill.id || ''} ${skill.name || ''} ${skill.description || ''}`.toLowerCase()
+    return text.includes(skillQuery.value)
+  })
+})
 
 // 发送消息
 const sendMessage = () => {
@@ -124,6 +180,23 @@ const sendMessage = () => {
   
   emit('send-message', inputMessage.value)
   inputMessage.value = ''
+}
+
+const chooseSkill = (skill) => {
+  emit('select-skill', skill)
+  const text = inputMessage.value.trimStart()
+  const firstSpaceIndex = text.indexOf(' ')
+  inputMessage.value = firstSpaceIndex >= 0 ? text.slice(firstSpaceIndex + 1) : ''
+}
+
+const clearSkill = () => {
+  emit('select-skill', null)
+}
+
+const hideSkillMenu = () => {
+  if (inputMessage.value.trim() === '$') {
+    inputMessage.value = ''
+  }
 }
 
 const toggleThinking = (index) => {
@@ -363,6 +436,7 @@ onMounted(() => {
 .chat-tools {
   display: flex;
   align-items: center;
+  gap: 8px;
   padding: 8px 16px 2px;
 }
 
@@ -380,6 +454,77 @@ onMounted(() => {
   color: #2452d9;
   background: #eef4ff;
   border-color: #94b8ff;
+}
+
+.skill-chip {
+  color: #2452d9;
+  background: #eef4ff;
+  border: 1px solid #94b8ff;
+  border-radius: 16px;
+  padding: 4px 10px;
+  font-size: 14px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.skill-menu {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: calc(100% + 8px);
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 8px;
+  border: 1px solid #d7dfec;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 12px 32px rgba(20, 32, 55, 0.16);
+}
+
+.skill-option {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 10px;
+  width: 100%;
+  padding: 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #263243;
+  text-align: left;
+  cursor: pointer;
+}
+
+.skill-option:hover {
+  background: #f3f6fb;
+}
+
+.skill-option-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.skill-option-id {
+  color: #4263d6;
+  font-size: 13px;
+}
+
+.skill-option-desc {
+  grid-column: 1 / -1;
+  color: #667085;
+  font-size: 13px;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.skill-empty {
+  padding: 12px;
+  color: #667085;
+  font-size: 14px;
 }
 
 .chat-input {

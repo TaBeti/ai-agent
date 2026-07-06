@@ -1,6 +1,8 @@
 package com.yupi.aiagent.agent;
 
+import cn.hutool.core.util.StrUtil;
 import com.yupi.aiagent.advisor.MyLoggerAdvisor;
+import com.yupi.aiagent.skill.SkillDefinition;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.tool.ToolCallback;
@@ -34,6 +36,16 @@ public class Manus extends ToolCallAgent {
                 .defaultAdvisors(new MyLoggerAdvisor())
                 .build();
         this.setChatClient(chatClient);
+    }
+
+    public void applySkill(SkillDefinition skill) {
+        if (skill == null) {
+            return;
+        }
+        this.setSystemPrompt(this.getSystemPrompt() + skill.toSystemPromptBlock());
+        if (StrUtil.isNotBlank(skill.name())) {
+            this.setName(this.getName() + "-" + skill.id());
+        }
     }
 
 }
